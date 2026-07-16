@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly NOFX memory reflection
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

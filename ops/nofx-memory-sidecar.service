@@ -1,0 +1,13 @@
+[Unit]
+Description=NOFX memory sidecar (retrieval + write-back)
+After=network.target
+
+[Service]
+WorkingDirectory=/home/dikky/nofx-memory
+ExecStart=/home/dikky/nofx-memory/.venv/bin/uvicorn sidecar.app:app --host 127.0.0.1 --port 8788
+Restart=on-failure
+RestartSec=5
+User=dikky
+
+[Install]
+WantedBy=default.target

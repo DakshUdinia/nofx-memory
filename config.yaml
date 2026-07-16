@@ -1,0 +1,40 @@
+# Shared configuration for proxy, sidecar, reflection job, and A/B harness.
+# Secrets do NOT go here — see .env.example (ZEN_API_KEY).
+
+upstream:
+  base_url: "https://opencode.ai/zen/v1"
+  model: "deepseek-v4-flash-free"      # paid fallback: deepseek-v4-flash
+  timeout_seconds: 150                  # reasoning models have long tail latencies
+  max_retries: 3
+  backoff_base_seconds: 2
+
+proxy:
+  host: "127.0.0.1"
+  port: 8787
+  strip_reasoning: true                 # capture + strip reasoning_content (see docs/llm-request-contract.md)
+  audit_dir: "logs/audit"               # injected memory blocks, one jsonl per day
+  reasoning_dir: "logs/reasoning"       # captured chain-of-thought, one jsonl per day
+
+sidecar:
+  host: "127.0.0.1"
+  port: 8788
+  retrieve_timeout_seconds: 1.5         # proxy-side budget; fail open past this
+  nofx_db: "/home/dikky/nofx/nofx.db"   # opened read-only; adjust to deployment
+  state_db: "sidecar/state.db"          # sidecar-owned high-water marks
+  poll_seconds: 45
+  chroma_dir: "sidecar/chroma"          # disposable derived index
+
+vault:
+  path: "vault"
+
+memory:
+  token_budget: 700                     # hard cap for the injected block (~600-800)
+  recent_trades_per_symbol: 5
+  min_confidence_active: 3              # confirmations needed before active status
+  max_active_lessons: 40
+  decay_weeks: 3                        # unconfirmed for N weeks -> -1 confidence
+
+reflection:
+  # nightly cron; see reflection/README in repo root README
+  postmortem_model: "deepseek-v4-flash-free"
+  merge_similarity_threshold: 0.88

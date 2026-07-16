@@ -1,0 +1,14 @@
+[Unit]
+Description=NOFX LLM memory proxy
+After=network.target nofx-memory-sidecar.service
+
+[Service]
+WorkingDirectory=/home/dikky/nofx-memory
+EnvironmentFile=/home/dikky/nofx-memory/.env
+ExecStart=/home/dikky/nofx-memory/.venv/bin/uvicorn proxy.app:app --host 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=5
+User=dikky
+
+[Install]
+WantedBy=default.target

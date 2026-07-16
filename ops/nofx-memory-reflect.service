@@ -1,0 +1,9 @@
+[Unit]
+Description=NOFX memory reflection job (oneshot)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/dikky/nofx-memory
+EnvironmentFile=/home/dikky/nofx-memory/.env
+ExecStart=/home/dikky/nofx-memory/.venv/bin/python -m reflection.reflect
+User=dikky
