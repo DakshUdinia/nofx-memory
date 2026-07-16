@@ -88,7 +88,17 @@ class Vault:
                 / f"{closed.date().isoformat()}-{position_id}.md")
 
     def recent_trades(self, symbol: str, limit: int = 5) -> list[Note]:
-        notes = _notes_in(self.root / "trades" / symbol.upper())
+        directory = self.root / "trades" / symbol.upper()
+        if not directory.exists():
+            return []
+        # Trade files are named `{close-date}-{id}.md`, so a lexical sort of the
+        # paths is date-dominant: the tail holds the most recent trades. Parse
+        # only that tail (not every note) so retrieval stays fast as the vault
+        # grows to thousands of trades over the A/B window. Buffer generously so
+        # intra-day id/close-time skew can't push a genuine top-`limit` out.
+        paths = sorted(directory.rglob("*.md"))
+        tail = paths[-max(limit * 8, 40):]
+        notes = [parse_note(p) for p in tail]
         notes.sort(key=lambda n: str(n.meta.get("closed", "")), reverse=True)
         return notes[:limit]
 

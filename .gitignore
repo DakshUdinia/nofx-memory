@@ -5,3 +5,7 @@ sidecar/state.db
 sidecar/chroma/
 logs/
 .venv/
+.pytest_cache/
+*.db
+*.sqlite
+data/

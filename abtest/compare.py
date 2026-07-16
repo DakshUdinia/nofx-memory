@@ -56,7 +56,13 @@ def decision_distribution(conn, trader_id: str) -> dict:
         "ORDER BY id DESC LIMIT 200", (trader_id,)).fetchall()
     actions, symbols = Counter(), Counter()
     for r in rows:
-        for d in json.loads(r["decisions"] or "[]"):
+        try:
+            decisions = json.loads(r["decisions"] or "[]")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for d in decisions:
+            if not isinstance(d, dict):
+                continue
             actions[d.get("action", "?")] += 1
             if d.get("symbol"):
                 symbols[d["symbol"]] += 1

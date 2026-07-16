@@ -19,7 +19,7 @@ sidecar:
   host: "127.0.0.1"
   port: 8788
   retrieve_timeout_seconds: 1.5         # proxy-side budget; fail open past this
-  nofx_db: "/home/dikky/nofx/nofx.db"   # opened read-only; adjust to deployment
+  nofx_db: "/home/dikky/nofx/data/data.db"  # NOFX default DBPath (config/config.go); opened read-only
   state_db: "sidecar/state.db"          # sidecar-owned high-water marks
   poll_seconds: 45
   chroma_dir: "sidecar/chroma"          # disposable derived index

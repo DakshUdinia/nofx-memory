@@ -46,8 +46,12 @@ def _lesson_line(n: Note) -> str:
 
 def _trade_line(n: Note) -> str:
     m = n.meta
-    return (f"- {m.get('closed', '?')[:10]} {m.get('symbol')} {m.get('direction')} "
-            f"{m.get('leverage')}x -> {m.get('outcome')} {m.get('pnl_pct'):+.2f}%"
+    try:
+        pnl = f"{float(m.get('pnl_pct', 0.0)):+.2f}%"
+    except (TypeError, ValueError):
+        pnl = "?"
+    return (f"- {str(m.get('closed', '?'))[:10]} {m.get('symbol')} {m.get('direction')} "
+            f"{m.get('leverage')}x -> {m.get('outcome')} {pnl}"
             + (f" ({m.get('close_reason')})" if m.get("close_reason") else ""))
 
 
@@ -75,38 +79,40 @@ class Retriever:
         budget = int(mem["token_budget"])
         syms = parse_symbols(prompt, symbols)
 
-        sections: list[str] = []
-        # reserve headroom for the newlines that join sections at the end,
-        # so the *final* block always lands under the budget
-        used = estimate_tokens(HEADER) + 16
+        # Assemble incrementally and measure the *actual* token count of the whole
+        # block at every step, so the emitted block is always <= budget. (Earlier
+        # per-line arithmetic under-counted — floor division of a sum is smaller
+        # than the sum of floor divisions — and leaked over budget.)
+        parts: list[str] = [HEADER]
 
-        def try_add(text: str) -> bool:
-            nonlocal used
-            t = estimate_tokens(text)
-            if used + t > budget:
-                return False
-            sections.append(text)
-            used += t
-            return True
+        def fits_with(extra: str) -> bool:
+            return estimate_tokens("\n".join(parts + [extra])) <= budget
+
+        def add_block(text: str) -> bool:
+            if fits_with(text):
+                parts.append(text)
+                return True
+            return False
+
+        def add_line_section(title: str, lines: list[str]) -> None:
+            chosen: list[str] = []
+            for line in lines:
+                if fits_with(title + "\n".join(chosen + [line]) + "\n"):
+                    chosen.append(line)
+                else:
+                    break
+            if chosen:
+                parts.append(title + "\n".join(chosen) + "\n")
 
         # 1. regime
         regime = self.vault.current_regime()
         if regime:
             body = " ".join(regime.body.split())
-            try_add(f"### Market regime ({regime.meta.get('week', '?')})\n{body}\n")
+            add_block(f"### Market regime ({regime.meta.get('week', '?')})\n{body}\n")
 
         # 2. active lessons (reranked)
         active = self._rank(self.vault.lessons_for_symbols(syms or ["all"], ("active",)), prompt)
-        lines = []
-        for n in active:
-            line = _lesson_line(n)
-            if used + estimate_tokens(line) + 8 > budget:
-                break
-            lines.append(line)
-            used += estimate_tokens(line)
-        if lines:
-            sections.append("### Lessons (confirmed)\n" + "\n".join(lines) + "\n")
-            used += 8
+        add_line_section("### Lessons (confirmed)\n", [_lesson_line(n) for n in active])
 
         # 3. recent per-symbol track record
         per = int(mem["recent_trades_per_symbol"])
@@ -115,21 +121,13 @@ class Retriever:
             if not trades:
                 continue
             block = f"### Recent {sym} trades\n" + "\n".join(_trade_line(n) for n in trades) + "\n"
-            if not try_add(block):
+            if not add_block(block):
                 break
 
         # 4. probation lessons if space remains
         probation = self._rank(self.vault.lessons_for_symbols(syms or ["all"], ("probation",)), prompt)
-        lines = []
-        for n in probation:
-            line = _lesson_line(n)
-            if used + estimate_tokens(line) + 8 > budget:
-                break
-            lines.append(line)
-            used += estimate_tokens(line)
-        if lines:
-            sections.append("### Lessons (unconfirmed — low weight)\n" + "\n".join(lines) + "\n")
+        add_line_section("### Lessons (unconfirmed — low weight)\n", [_lesson_line(n) for n in probation])
 
-        if not sections:
+        if len(parts) == 1:  # only the header — nothing retrieved
             return ""
-        return HEADER + "\n" + "\n".join(sections)
+        return "\n".join(parts)

@@ -120,13 +120,20 @@ class Watcher:
 
     def _log_decision(self, row: sqlite3.Row) -> None:
         self.raw_log.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            decisions = json.loads(row["decisions"] or "[]")
+        except (json.JSONDecodeError, TypeError):
+            # NOFX writes this column; a malformed/torn value must not stall the
+            # whole decision pipeline. Preserve the raw text for forensics.
+            log.warning("decision %s: unparseable decisions JSON, logging raw", row["id"])
+            decisions = {"_unparsed": row["decisions"]}
         rec = {
             "decision_id": row["id"],
             "trader_id": row["trader_id"],
             "timestamp": str(row["timestamp"]),
             "success": bool(row["success"]),
             "error": row["error_message"],
-            "decisions": json.loads(row["decisions"] or "[]"),
+            "decisions": decisions,
             "cot_trace": row["cot_trace"],  # empty when proxy strips; proxy log fills the gap
         }
         with open(self.raw_log, "a") as f:
@@ -145,7 +152,13 @@ class Watcher:
                 "SELECT * FROM trader_positions WHERE status='CLOSED' AND exit_time > ? "
                 "ORDER BY exit_time ASC LIMIT 200", (hw,)).fetchall()
             for row in rows:
-                self._write_trade_note(row)
+                try:
+                    self._write_trade_note(row)
+                except Exception:
+                    # one malformed position must not stall every later trade;
+                    # advance past it (hw is monotonic in exit_time) and alert.
+                    log.exception("skipping position %s (exit_time=%s)",
+                                  row["id"], row["exit_time"])
                 self._set_hw(state, "position_exit_time", row["exit_time"])
                 stats["trades"] += 1
 
@@ -154,7 +167,10 @@ class Watcher:
                 "SELECT * FROM decision_records WHERE id > ? ORDER BY id ASC LIMIT 500",
                 (hw,)).fetchall()
             for row in rows:
-                self._log_decision(row)
+                try:
+                    self._log_decision(row)
+                except Exception:
+                    log.exception("skipping decision %s", row["id"])
                 self._set_hw(state, "decision_id", row["id"])
                 stats["decisions"] += 1
 

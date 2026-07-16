@@ -206,6 +206,11 @@ def main():
     trades = trades_closed_on(vault, day)
     summary: list[str] = []
     postmortems: list[dict] = []
+    # Only postmortems *generated this run* drive lesson updates. Re-running the
+    # job for a day whose postmortems already exist must NOT re-confirm lessons a
+    # second time — double-counting confidence would corrupt the anti-poisoning
+    # signal the lesson lifecycle depends on.
+    fresh_postmortems: list[dict] = []
 
     # 1-2. postmortem per trade
     reasoning_blob = reasoning_for(cfg, day)
@@ -227,15 +232,16 @@ def main():
         t.meta["setup"] = pm.get("setup", t.meta.get("setup"))
         t.save()
         postmortems.append(pm)
+        fresh_postmortems.append(pm)
         summary.append(f"postmortem {t.path.stem}: {pm.get('verdict')}")
 
-    # 3. lesson updates
-    if postmortems and not args.dry_run:
+    # 3. lesson updates — driven only by this run's fresh postmortems (idempotent)
+    if fresh_postmortems and not args.dry_run:
         lessons_txt = "\n".join(f"{n.path.stem}: {' '.join(n.body.split())[:200]}"
                                 for n in vault.lessons(("active", "probation")))
         try:
             proposal = extract_json(call_llm(cfg, LESSON_PROMPT.format(
-                lessons=lessons_txt, postmortems=json.dumps(postmortems))))
+                lessons=lessons_txt, postmortems=json.dumps(fresh_postmortems))))
             for upd in proposal.get("updates", [])[:10]:
                 summary.append(apply_update(vault, upd, day))
         except Exception as e:
